@@ -48,6 +48,8 @@ scripts/.regeneration-progress.json
 scripts/logs/
 # generate-traveler-content.mjs progress log
 scripts/.traveler-content-progress.json
+# local safety snapshots of traveler lesson rows (pre-regeneration backups)
+scripts/backups/
 # Internal dry-run logs
 scripts/.barcelona-dryrun-*.log
 screenshots/

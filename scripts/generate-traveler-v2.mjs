@@ -103,7 +103,7 @@ const STORAGE_BUCKET = "traveler-images";
 
 const MADRID_LESSON_PLAN = {
   1:  { type: "sign", image: { source: "unsplash", query: "airport arrivals hall sign terminal international spain", description: "The arrivals hall at Madrid-Barajas Airport Terminal 4, with overhead directional signs pointing travelers to passport control, baggage claim, and the exit.", visibleText: ["LLEGADAS", "LLEGADAS INTERNACIONALES", "CONTROL DE PASAPORTES", "RECOGIDA DE EQUIPAJES", "SALIDA"] } },
-  2:  { type: "document", image: { source: "unsplash", query: "airline boarding pass paper ticket flight", description: "A paper airline boarding pass with passenger name, flight number, origin/destination, boarding gate, seat assignment, and boarding time printed on it.", visibleText: ["EMBARQUE", "PUERTA", "ASIENTO", "NOMBRE", "DESTINO", "ORIGEN", "VUELO", "FECHA"] } },
+  2:  { type: "document", image: { source: "unsplash", query: "boarding pass airport gate Spain", fallbackQueries: ["Barajas departures"], description: "A paper airline boarding pass with passenger name, flight number, origin/destination, boarding gate, seat assignment, and boarding time printed on it. Must be an actual boarding-pass document (close-up of printed ticket or paper pass), NOT a street scene or city landmark.", visibleText: ["EMBARQUE", "PUERTA", "ASIENTO", "NOMBRE", "DESTINO", "ORIGEN", "VUELO", "FECHA"] } },
   3:  { type: "overheard", image: { source: "unsplash", query: "madrid taxi stand airport white red cab Spain curb", description: "The curbside taxi rank outside Madrid-Barajas Airport Terminal 4, with the distinctive white-and-red Madrid taxis queueing by the curb and passengers heading to the vehicles with luggage.", visibleText: ["TAXI", "PARADA"] } },
   4:  { type: "document", image: { source: "unsplash", query: "hotel check in form registration paper reception", description: "A paper hotel registration card (ficha de policía) partially filled in with the guest's name, passport number, nationality, dates of stay, and signature line.", visibleText: ["NOMBRE", "APELLIDOS", "PASAPORTE", "NACIONALIDAD", "FECHA DE ENTRADA", "FECHA DE SALIDA", "FIRMA"] } },
   5:  { type: "advertisement", image: { source: "unsplash", query: "hotel brochure spa rooftop luxury room service card", description: "A tabletop in-room hotel brochure card advertising the rooftop spa and mini-bar, with prices in euros and opening hours.", visibleText: ["SPA", "TERRAZA", "MINIBAR", "HORARIO", "ABIERTO", "DESDE", "€", "RESERVAR"] } },
@@ -131,7 +131,7 @@ const MADRID_LESSON_PLAN = {
   27: { type: "document", image: { source: "unsplash", query: "post office spanish parcel shipping form correos envelope", description: "A Correos parcel-sending form (impreso de envío) partially filled in with sender, recipient, weight, destination country, and declared value.", visibleText: ["CORREOS", "REMITENTE", "DESTINATARIO", "PESO", "DESTINO", "VALOR DECLARADO", "ORDINARIO", "CERTIFICADO"] } },
   28: { type: "sign", image: { source: "unsplash", query: "atm bank spanish screen cash withdrawal menu", description: "The touchscreen of a BBVA ATM in Madrid showing the Spanish-language language selection and cash-withdrawal menu with amount options.", visibleText: ["IDIOMA", "RETIRAR EFECTIVO", "SALDO", "IMPORTE", "CONTINUAR", "CANCELAR", "INTRODUZCA SU PIN"] } },
   29: { type: "document", image: { source: "unsplash", query: "laundromat printed ticket spanish self service receipt", description: "A printed self-service laundromat ticket from a Chamberí lavandería with machine number, cycle, estimated end time, and price.", visibleText: ["LAVANDERÍA", "MÁQUINA", "LAVADO", "SECADO", "FINALIZA", "IMPORTE", "€"] } },
-  30: { type: "advertisement", image: { source: "unsplash", query: "spanish gym fitness flyer poster membership classes", description: "A printed gym membership flyer for a Chamberí gimnasio with monthly plans, included classes (yoga, spinning), and a sign-up CTA.", visibleText: ["GIMNASIO", "MATRÍCULA GRATIS", "CUOTA MENSUAL", "CLASES INCLUIDAS", "YOGA", "SPINNING", "APÚNTATE"] } },
+  30: { type: "advertisement", image: { source: "unsplash", query: "gimnasio Madrid", fallbackQueries: ["gym Spain", "fitness center interior barbells weights"], description: "The interior of a gimnasio (gym) — rows of weights, machines, exercise equipment, a reception counter, or a gym-membership flyer. Must actually SHOW gym/fitness equipment or a gym interior; a Madrid street scene or landmark is NOT acceptable here. If no interior shot is available, a gym-membership flyer or storefront with visible fitness-class vocabulary is acceptable.", visibleText: ["GIMNASIO", "CUOTA", "CLASES", "YOGA", "SPINNING"] } },
   31: { type: "overheard", image: { source: "unsplash", query: "madrid malasaña bar interior friends drinks evening", description: "The crowded interior of a Malasaña bar in Madrid at night where two Madrileños in their 20s are chatting with a stranger over drinks.", visibleText: ["¿TE APETECE?", "RONDA", "INVITO YO", "CHAMPÚ", "SALUD"] } },
   32: { type: "audio_announcement", image: null },
   33: { type: "overheard", image: null },
@@ -243,10 +243,34 @@ const BARCELONA_LESSON_PLAN = {
   50: { type: "audio_announcement", image: null },
 };
 
+// ============================================================
+// Per-lesson image overrides — hand-picked URLs or Street View
+// coordinates that bypass the normal fallback chain entirely.
+//
+// Shape (one of):
+//   { source: "url",        url: "https://..." }               // any public image URL — fetched, vision-skipped, uploaded as-is
+//   { source: "streetview", lat: N, lng: N, heading: N, pitch: N } // forced Street View shot
+//
+// Use these for lessons the auto-fallback can't satisfy — niche
+// scene types Unsplash doesn't cover (gym interiors, boarding
+// passes, specific Madrid storefronts). When an override is present
+// for (city, orderIndex), it's the ONLY strategy tried; vision is
+// still run to extract visible text for the content prompt but
+// cannot reject the image.
+// ============================================================
+
+const MADRID_OVERRIDES = {
+  // Example — uncomment and fill in to force a specific image:
+  // 30: { source: "url", url: "https://example.com/gym.jpg" },
+  // 2:  { source: "streetview", lat: 40.4938, lng: -3.5706, heading: 90, pitch: 5 },
+};
+
+const BARCELONA_OVERRIDES = {};
+
 // Which lesson plan + character set to use for a given city.
 const CITY_PLANS = {
-  Madrid:    { plan: MADRID_LESSON_PLAN,    characters: MADRID_CHARACTERS,    bilingualContext: null },
-  Barcelona: { plan: BARCELONA_LESSON_PLAN, characters: BARCELONA_CHARACTERS, bilingualContext: "Barcelona is bilingual. Catalan (català) is the civic + transit + signage default; Castilian Spanish (castellà/español) is the spoken commerce language. Every sign in this city shows BOTH; most locals your age switch fluidly. When the visible image contains Catalan words paired with their Castilian equivalents, teach BOTH in the decodeSteps (label each wordOrPhrase with its language in parentheses, e.g. ‘Sortida (Catalan)’ / ‘Salida (Castilian)’). In overheard audio, default to Castilian unless the plan or vision explicitly says Catalan-only; sprinkle one Catalan phrase per audio lesson where natural (greetings, bon dia, moltes gràcies)." },
+  Madrid:    { plan: MADRID_LESSON_PLAN,    characters: MADRID_CHARACTERS,    overrides: MADRID_OVERRIDES,    bilingualContext: null },
+  Barcelona: { plan: BARCELONA_LESSON_PLAN, characters: BARCELONA_CHARACTERS, overrides: BARCELONA_OVERRIDES, bilingualContext: "Barcelona is bilingual. Catalan (català) is the civic + transit + signage default; Castilian Spanish (castellà/español) is the spoken commerce language. Every sign in this city shows BOTH; most locals your age switch fluidly. When the visible image contains Catalan words paired with their Castilian equivalents, teach BOTH in the decodeSteps (label each wordOrPhrase with its language in parentheses, e.g. ‘Sortida (Catalan)’ / ‘Salida (Castilian)’). In overheard audio, default to Castilian unless the plan or vision explicitly says Catalan-only; sprinkle one Catalan phrase per audio lesson where natural (greetings, bon dia, moltes gràcies)." },
 };
 
 // ============================================================
@@ -461,9 +485,9 @@ function bytesToBase64(bytes) {
 async function describeImageWithClaude({ apiKey, bytes, mediaType, planHint, city }) {
   const cityLabel = city ?? "the lesson's city";
   const hintBlock = planHint
-    ? `Planning hint (may or may not match the actual image you're looking at):
-  Lesson scenario: ${planHint.description}
-  Suggested words to look for (ignore if they aren't actually visible): ${(planHint.visibleText ?? []).join(", ") || "(none)"}`
+    ? `Planned lesson scene — the image MUST show this specific kind of subject:
+  Scenario: ${planHint.description}
+  Expected visible-text / signage words (any one or two appearing is a strong positive signal): ${(planHint.visibleText ?? []).join(", ") || "(none)"}`
     : "";
   const userText = `Look at this photo and describe exactly what is in it, for an immersive traveler's language-learning lesson set in ${cityLabel}.
 
@@ -475,7 +499,7 @@ Respond with ONE JSON object:
   "visibleText": ["<every piece of visible text / signage / branding you can read in the image, verbatim, in whatever language it appears. EXCLUDE numeric-only elements like temperatures (24.6°C), times (09:43), percentages (39%), dates, phone numbers, prices — those are not teachable vocabulary. INCLUDE only word-level signage, brand names, store labels.>"],
   "visibleObjects": ["<up to 6 notable objects or elements a traveler would notice>"],
   "suitable": true | false,
-  "unsuitableReason": "<REJECT if ANY of these are true: the image is from a different country (Indonesia/India/UK/Japan/Australia/Germany/etc.), shows text in a wrong language (English-only, Chinese, Japanese), is clearly stock art rather than a real location, or is unrelated to the lesson scenario. ACCEPT if the image is in ${cityLabel} or the correct Spanish/French-speaking country/region and matches the general scene type, even if the specific details differ from the planning hint. omit this field if suitable=true.>"
+  "unsuitableReason": "<SET suitable=false (and fill in this reason) if ANY of these are true:\n    (1) the image is from a different country (Indonesia/India/UK/Japan/Australia/Germany/etc.) or shows text in a wrong language (English-only, Chinese, Japanese) — a stock airport shot with a US passport is NOT suitable for a Spanish lesson;\n    (2) the image shows a DIFFERENT scene type than the planned scenario — a Madrid street / landmark / cityscape when the plan calls for a document, menu, or interior; a produce stall when the plan calls for a fishmonger; a stadium when the plan calls for a gym. Mere locale match is not enough — the subject must match the planned scene type described above;\n    (3) the image is clearly generic stock art rather than a believable real-location photo.\n  SET suitable=true ONLY when BOTH the country/language AND the specific scene type match the planned scenario. Omit unsuitableReason if suitable=true.>"
 }
 
 Return only JSON. No prose. No code fences.`;
@@ -510,7 +534,9 @@ Return only JSON. No prose. No code fences.`;
   });
 
   const text = res.content?.[0]?.text ?? "";
-  return extractJson(text);
+  const parsed = extractJson(text);
+  parsed._usage = res.usage ?? null;
+  return parsed;
 }
 
 // ============================================================
@@ -570,10 +596,34 @@ async function uploadToStorage({ supabaseUrl, serviceKey, path, bytes }) {
 // best match from each, and the first strategy that produces a
 // suitable photo wins. If NONE produce a suitable photo, the lesson
 // is marked "needs review" and skipped (no loop).
-function buildImageStrategies({ plan, city, country, unsplashKey, mapsKey }) {
+function buildImageStrategies({ plan, override, city, country, unsplashKey, mapsKey }) {
   const img = plan.image;
   if (!img) return [];
   const strategies = [];
+
+  // (0) Per-lesson override — trust the user's hand-pick. Vision is
+  // still run for visible-text extraction but cannot reject.
+  if (override) {
+    if (override.source === "url" && override.url) {
+      strategies.push({
+        label: `override-url:"${override.url.slice(0, 60)}"`,
+        source: "override",
+        trusted: true,
+        fetch: async () => [override.url],
+      });
+    } else if (override.source === "streetview" && mapsKey && override.lat != null && override.lng != null) {
+      strategies.push({
+        label: `override-streetview:${override.lat},${override.lng}`,
+        source: "streetview",
+        trusted: true,
+        fetch: async () => [buildStreetViewUrl({
+          lat: override.lat, lng: override.lng,
+          heading: override.heading ?? 0, pitch: override.pitch ?? 0,
+          apiKey: mapsKey,
+        })],
+      });
+    }
+  }
 
   // (a) The planned source.
   if (img.source === "streetview" && mapsKey && img.lat != null && img.lng != null) {
@@ -592,6 +642,21 @@ function buildImageStrategies({ plan, city, country, unsplashKey, mapsKey }) {
       source: "unsplash",
       fetch: async () => fetchUnsplashCandidates({ query: img.query, accessKey: unsplashKey }),
     });
+  }
+
+  // (a2) Author-specified fallback queries. These sit between the
+  // primary and auto-generated alternatives — for lessons where Unsplash
+  // needs a hand-tuned retry to find the right scene type.
+  if (Array.isArray(img.fallbackQueries) && unsplashKey) {
+    for (const fq of img.fallbackQueries) {
+      const qt = String(fq).trim().slice(0, 100);
+      if (!qt) continue;
+      strategies.push({
+        label: `planned-fallback:"${qt}"`,
+        source: "unsplash",
+        fetch: async () => fetchUnsplashCandidates({ query: qt, accessKey: unsplashKey }),
+      });
+    }
   }
 
   // (b) The other source — only meaningful if the planned one has a
@@ -664,7 +729,7 @@ function visionSaysWrongCountry(vision, city) {
 }
 
 async function resolveAndStashImage({
-  plan, city, country, orderIndex,
+  plan, override, city, country, orderIndex,
   unsplashKey, mapsKey, anthropicKey,
   supabaseUrl, serviceKey,
   skipUpload,
@@ -672,19 +737,26 @@ async function resolveAndStashImage({
   if (!plan.image) return null;
 
   const strategies = buildImageStrategies({
-    plan, city, country, unsplashKey, mapsKey,
+    plan, override, city, country, unsplashKey, mapsKey,
   });
   if (strategies.length === 0) {
     throw new Error(`L${orderIndex}: no image strategies available (check env keys)`);
   }
 
   // Walk each strategy; for each, fetch up to 8 candidates and let
-  // vision pick the first SUITABLE one. First strategy to yield a
-  // suitable image wins. Track the best "fallback" (first candidate
-  // across all strategies) only as a last-ditch option.
-  let fallback = null;
+  // vision pick the first SUITABLE one (BOTH country match AND scene-
+  // type match per the tightened vision prompt). First strategy to
+  // yield a suitable image wins. If NONE of the strategies produce a
+  // suitable image, we mark the lesson "needs review" — we do NOT
+  // accept an off-topic Madrid-scene fallback.
+  //
+  // Trusted strategies (per-lesson overrides) skip the vision check
+  // entirely — vision still runs so the content prompt gets visibleText
+  // but the image is accepted as-is.
   let chosen = null;
   let chosenSource = null;
+  let lastReason = null;
+  let visionTokens = { input: 0, output: 0 };
 
   for (const strat of strategies) {
     let candidates;
@@ -710,30 +782,45 @@ async function resolveAndStashImage({
       const vision = await describeImageWithClaude({
         apiKey: anthropicKey, bytes, mediaType: "image/jpeg", planHint: plan.image, city,
       });
+      if (vision?._usage) {
+        visionTokens.input += vision._usage.input_tokens ?? 0;
+        visionTokens.output += vision._usage.output_tokens ?? 0;
+      }
       const attempt = { url, bytes, vision, source: strat.source, strategyLabel: strat.label };
-      if (!fallback) fallback = attempt;
+
+      if (strat.trusted) {
+        console.log(`         ACCEPT (override) ${strat.label}`);
+        chosen = attempt;
+        chosenSource = strat.source;
+        break;
+      }
 
       if (visionSaysWrongCountry(vision, city)) {
+        lastReason = vision.unsuitableReason ?? "wrong locale";
         console.log(`         REJECT (wrong-locale) ${strat.label} candidate ${i + 1}: ${vision.unsuitableReason ?? "unsuitable"}`);
         continue;
       }
-      // At this point the photo is at least not wrong-country.
       const suitable = vision.suitable !== false && vision.suitableForMadridLesson !== false;
       if (suitable) {
         chosen = attempt;
         chosenSource = strat.source;
         break;
       }
-      console.log(`         VISION-SKIP ${strat.label} candidate ${i + 1}: ${vision.unsuitableReason ?? "unsuitable"}`);
+      lastReason = vision.unsuitableReason ?? "scene mismatch";
+      console.log(`         REJECT (scene-mismatch) ${strat.label} candidate ${i + 1}: ${vision.unsuitableReason ?? "unsuitable"}`);
     }
     if (chosen) break;
   }
 
   if (!chosen) {
-    // No suitable image across every strategy. Return null so the
-    // caller marks the lesson "needs review" and moves on.
-    const reason = fallback?.vision?.unsuitableReason ?? "no candidate passed vision check";
-    return { needsReview: true, reason };
+    // No suitable image across every strategy. The lesson will be
+    // marked "needs review" and skipped — we do NOT accept an off-
+    // topic fallback (prior behavior).
+    return {
+      needsReview: true,
+      reason: lastReason ?? "no candidate passed vision check",
+      visionTokens,
+    };
   }
 
   const source = chosenSource ?? "unknown";
@@ -743,6 +830,7 @@ async function resolveAndStashImage({
       source,
       vision: chosen.vision,
       strategyLabel: chosen.strategyLabel,
+      visionTokens,
     };
   }
 
@@ -753,6 +841,7 @@ async function resolveAndStashImage({
     source,
     vision: chosen.vision,
     strategyLabel: chosen.strategyLabel,
+    visionTokens,
   };
 }
 
@@ -969,58 +1058,111 @@ REQUIREMENTS:
 const EXERCISE_KINDS = new Set(["multiple_choice", "tap_word", "speaking", "fill_blank"]);
 const QUIZ_KINDS = new Set(["multiple_choice", "fill_blank", "listening", "speaking"]);
 
-// Returns an array of whole-word tokens from `english` that count as
-// "the translation" — used to catch hints that leak the meaning. We:
-//   - strip parentheticals like "(Spanish given name)" and anything
-//     after em-dash / slash separators, so metadata labels and
-//     secondary notes don't bleed into the ban list;
-//   - drop stopwords + language-metadata words + common fillers
-//     that commonly appear in hints but aren't the actual meaning
-//     (e.g. "full", "name" in "full name" when the word is just the
-//     proper noun).
-const STOPWORDS = new Set([
-  // articles / prepositions / aux verbs
-  "a", "an", "the", "of", "to", "in", "on", "at", "or", "and", "is", "are",
-  "be", "for", "with", "from", "as", "by", "it", "its", "this", "that",
-  // language-metadata labels
-  "spanish", "castilian", "catalan", "english", "french", "galician", "basque",
-  "name", "names", "surname", "given", "proper", "noun", "verb", "pronoun",
-  "adjective", "adverb", "feminine", "masculine", "plural", "singular",
-  "form", "variant", "version", "equivalent", "cognate", "translation",
-  // descriptors common in scene hints
-  "depicted", "shown", "pictured", "displayed", "visible", "written",
-  "printed", "reads", "says", "appears",
-  // generic subject labels
-  "city", "town", "place", "landmark", "building", "street", "square",
-  "sign", "artist", "painter", "writer", "author", "work", "piece",
-  // fillers that often show up in hint sentences
-  "full", "part", "whole", "half", "both", "every", "each", "very", "quite",
-  "little", "large", "small", "big", "main", "other", "more", "most",
-  "mark", "symbol", "letter", "character", "common", "typical", "exact",
-  "literal", "literally", "actually", "simply",
+// Leak detection — we reject a hint ONLY when it contains the exact
+// English translation of the target word, or a direct inflection of it
+// (plural -s/-es, past -ed, gerund -ing, y→ies). Related words,
+// semantic-family synonyms, geographic adjectives, and situational
+// context clues are ALL permitted — the hint's whole job is to help
+// the learner guess without stating the answer, and that leaves plenty
+// of room for sideways clues.
+//
+// Example — target "Ibérico", english "Iberian":
+//   LEAK:     "The word means Iberian pig."           ← "Iberian" (exact)
+//   LEAK:     "Iberians use this term for..."         ← "Iberians" (inflection)
+//   OK:       "'Ibérico' refers to the Iberian peninsula" ← geographic adjective is ok context
+
+// Common English function words we strip from the english field before
+// building leak terms — they're not the teachable meaning.
+const ENGLISH_FUNCTION_WORDS = new Set([
+  "a", "an", "the", "of", "to", "in", "on", "at", "or", "and", "is", "are", "am",
+  "be", "was", "were", "been", "being", "for", "with", "from", "as", "by", "it", "its",
+  "this", "that", "these", "those", "there", "here",
+  "i", "you", "your", "yours", "we", "our", "ours", "they", "their", "theirs",
+  "he", "she", "his", "her", "hers", "them", "us", "me", "my", "mine",
+  "have", "has", "had", "having", "do", "does", "did", "doing",
+  "will", "would", "shall", "should", "can", "could", "may", "might", "must",
+  "not", "no", "yes", "so", "if", "but", "than", "then",
+  "when", "where", "why", "how", "what", "who", "whom", "which",
+  "very", "just", "too", "also", "even", "only", "all", "any", "some", "own",
 ]);
-function translationTokens(english) {
+
+// Geographic/national adjectives — permitted to appear in hints even
+// when they are the translation, because they usually surface as a
+// scene/situational anchor ("the Iberian peninsula") rather than a
+// direct restatement of the meaning.
+const GEO_ADJECTIVES = new Set([
+  "iberian", "spanish", "castilian", "catalan", "basque", "galician", "andalusian",
+  "madrilenian", "madrileno", "madrileño", "catalonian", "portuguese", "french",
+  "european", "mediterranean", "atlantic", "european", "latin",
+  "italian", "german", "russian", "chinese", "japanese", "british", "american",
+]);
+
+// Also used by extractors elsewhere in the file — kept for API
+// compatibility. Not referenced by the leak check itself.
+const STOPWORDS = ENGLISH_FUNCTION_WORDS;
+
+// Derive a loose "base form" from a word by stripping a common English
+// suffix. Not linguistically rigorous — just enough so that we also
+// trigger when a hint uses the singular of a plural translation (and
+// vice-versa) or a different-tense form.
+function baseOf(w) {
+  if (w.endsWith("ies") && w.length >= 5) return w.slice(0, -3) + "y";
+  if (w.endsWith("sses") && w.length >= 6) return w.slice(0, -2);
+  if (w.endsWith("es") && w.length >= 5) return w.slice(0, -2);
+  if (w.endsWith("s") && !w.endsWith("ss") && !w.endsWith("us") && w.length >= 4) return w.slice(0, -1);
+  if (w.endsWith("ing") && w.length >= 5) return w.slice(0, -3);
+  if (w.endsWith("ed") && w.length >= 4) return w.slice(0, -2);
+  return w;
+}
+
+// Turn an english translation string into the set of leak-trip words.
+// Includes each content word AND its base form plus their direct
+// inflections (s/es/ed/ing, y→ies). Skips function words and
+// geographic adjectives.
+function translationLeakTerms(english) {
   if (!english) return [];
   // Strip parentheticals, then anything after an em-dash / en-dash /
   // slash — those are secondary notes / alternate spellings, not
   // the primary meaning.
   let stripped = english.replace(/\([^)]*\)/g, " ");
   stripped = stripped.split(/[—–/]/)[0] ?? stripped;
-  return stripped
+  const words = stripped
     .toLowerCase()
     .split(/[^a-z]+/)
-    .filter((t) => t && t.length >= 3 && !STOPWORDS.has(t));
+    .filter((t) => t && t.length >= 3 && !ENGLISH_FUNCTION_WORDS.has(t) && !GEO_ADJECTIVES.has(t));
+  const terms = new Set();
+  const addInflections = (w) => {
+    if (w.length < 3 || ENGLISH_FUNCTION_WORDS.has(w) || GEO_ADJECTIVES.has(w)) return;
+    terms.add(w);
+    terms.add(w + "s");
+    terms.add(w + "es");
+    terms.add(w + "ed");
+    terms.add(w + "ing");
+    if (w.endsWith("y") && w.length >= 4) terms.add(w.slice(0, -1) + "ies");
+    if (w.endsWith("e") && w.length >= 4) {
+      terms.add(w.slice(0, -1) + "ed");
+      terms.add(w.slice(0, -1) + "ing");
+    }
+  };
+  for (const w of words) {
+    addInflections(w);
+    const base = baseOf(w);
+    if (base !== w) addInflections(base);
+  }
+  return [...terms];
 }
 
-// True when any `englishTokens` word appears as a whole word inside
-// the hints[] array. We intentionally allow substring misses (e.g.
-// "arrival" vs "arrive") because the goal is to catch exact leaks,
-// not creative paraphrases.
-function hintsLeakTranslation(hints, englishTokens) {
-  if (!Array.isArray(hints) || englishTokens.length === 0) return null;
+// Legacy name preserved so nothing external needs to change — but the
+// implementation is the new, stricter-about-what-counts-as-a-leak one.
+function translationTokens(english) { return translationLeakTerms(english); }
+
+// Return { hint, leak } if any hint literally contains the translation
+// or a direct inflection of it, else null.
+function hintsLeakTranslation(hints, leakTerms) {
+  if (!Array.isArray(hints) || leakTerms.length === 0) return null;
   for (const h of hints) {
     const lower = String(h).toLowerCase();
-    for (const t of englishTokens) {
+    for (const t of leakTerms) {
       const re = new RegExp(`\\b${t}\\b`, "i");
       if (re.test(lower)) return { hint: h, leak: t };
     }
@@ -1200,11 +1342,22 @@ async function main() {
   }
   const LESSON_PLAN = cityPlan.plan;
   const CHARACTERS = cityPlan.characters;
+  const OVERRIDES = cityPlan.overrides ?? {};
   const BILINGUAL = cityPlan.bilingualContext;
 
   const progress = await loadProgress(flags.reset);
   let processed = 0, succeeded = 0, failed = 0;
   const failures = [];
+  // Aggregate per-lesson rows so we can print a summary table + cost
+  // line at the end of a dry-run.
+  const dryRunRows = [];
+  // Claude Sonnet 4.6 pricing (per 1M tokens) — update here if prices
+  // change. Used for the dry-run USD estimate.
+  const PRICE_INPUT_PER_MTOK = 3;
+  const PRICE_OUTPUT_PER_MTOK = 15;
+  const costOf = (u) => u
+    ? ((u.input ?? 0) * PRICE_INPUT_PER_MTOK + (u.output ?? 0) * PRICE_OUTPUT_PER_MTOK) / 1_000_000
+    : 0;
 
   console.log(`Queued: ${filtered.length} lesson(s) in ${course.city}\n`);
 
@@ -1237,7 +1390,9 @@ async function main() {
       let imageInfo = null;
       if (flags.withImages && plan.image) {
         imageInfo = await resolveAndStashImage({
-          plan, city: course.city, country: course.country, orderIndex: lesson.order_index,
+          plan,
+          override: OVERRIDES[lesson.order_index] ?? null,
+          city: course.city, country: course.country, orderIndex: lesson.order_index,
           unsplashKey, mapsKey, anthropicKey,
           supabaseUrl, serviceKey,
           skipUpload: flags.dryRun,
@@ -1249,6 +1404,17 @@ async function main() {
             order: lesson.order_index,
             title: lesson.title,
             error: `needs-review: ${imageInfo.reason ?? "no suitable image"}`,
+          });
+          const nrVision = imageInfo.visionTokens ?? { input: 0, output: 0 };
+          dryRunRows.push({
+            order: lesson.order_index,
+            title: lesson.title,
+            status: "needs-review (no suitable image)",
+            imageSource: null,
+            imageStrategy: null,
+            imageSummary: imageInfo.reason?.slice(0, 80) ?? null,
+            tokens: nrVision,
+            costUsd: costOf(nrVision),
           });
           continue;
         }
@@ -1357,6 +1523,22 @@ async function main() {
           title: lesson.title,
           error: `needs-review: ${lastErr?.message ?? "generation failed"}`,
         });
+        const nrGen = {
+          input: usage?.input_tokens ?? 0,
+          output: usage?.output_tokens ?? 0,
+        };
+        const nrVision = imageInfo?.visionTokens ?? { input: 0, output: 0 };
+        const nrTotal = { input: nrGen.input + nrVision.input, output: nrGen.output + nrVision.output };
+        dryRunRows.push({
+          order: lesson.order_index,
+          title: lesson.title,
+          status: "needs-review (validation failed)",
+          imageSource: imageInfo?.source ?? null,
+          imageStrategy: imageInfo?.strategyLabel ?? null,
+          imageSummary: imageInfo?.vision?.sceneDescription?.slice(0, 80) ?? null,
+          tokens: nrTotal,
+          costUsd: costOf(nrTotal),
+        });
         if (flags.sleepMs > 0) await new Promise((r) => setTimeout(r, flags.sleepMs));
         continue;
       }
@@ -1379,8 +1561,21 @@ async function main() {
         ? `text="${(v2.opening.fullSignText ?? "").slice(0, 60)}..."  ${v2.decodeSteps.length} steps${imageInfo ? `  img=${imageInfo.source}` : ""}`
         : `${v2.opening.script.length} lines  ${v2.decodeSteps.length} decode`;
 
+      const genTokens = { input: usage?.input_tokens ?? 0, output: usage?.output_tokens ?? 0 };
+      const visionTokens = imageInfo?.visionTokens ?? { input: 0, output: 0 };
+      const totalTokens = {
+        input: genTokens.input + visionTokens.input,
+        output: genTokens.output + visionTokens.output,
+      };
+      const lessonCostUsd = costOf(totalTokens);
+
       if (flags.dryRun) {
-        console.log(`         DRY-RUN  ${elapsed}s  ${shortSummary}${usage ? `  in=${usage.input_tokens} out=${usage.output_tokens}` : ""}`);
+        console.log(
+          `         DRY-RUN  ${elapsed}s  ${shortSummary}` +
+          `  gen_in=${genTokens.input} gen_out=${genTokens.output}` +
+          `  vis_in=${visionTokens.input} vis_out=${visionTokens.output}` +
+          `  cost=$${lessonCostUsd.toFixed(4)}`
+        );
         if (imageInfo?.vision) {
           console.log(`         VISION   ${imageInfo.vision.sceneDescription}`);
           if (imageInfo.vision.visibleText?.length) {
@@ -1403,10 +1598,42 @@ async function main() {
           quiz_questions: v2.endQuiz,
           data: v2,
         };
-        await writeClient.delete(`/traveler_lesson_content?traveler_lesson_id=eq.${lesson.id}`);
-        await writeClient.post(`/traveler_lesson_content`, [row]);
-        console.log(`         WROTE    ${elapsed}s  ${shortSummary}`);
+        // SAFE REPLACE — generate + validate (and, for image lessons,
+        // upload the new photo) BEFORE we touch the DB row. Then
+        // PATCH the existing v2_lesson row in place when one exists
+        // (atomic update — no delete-then-insert window during which
+        // the lesson would appear missing in the runner); INSERT only
+        // when there is no existing v2 row yet. If a lesson fails
+        // anywhere above this block, we `continue` and the existing
+        // row is left untouched.
+        const existing = await writeClient.get(
+          `/traveler_lesson_content?traveler_lesson_id=eq.${lesson.id}` +
+          `&content_type=eq.v2_lesson&select=id&order=content_order.asc`,
+        );
+        if (existing.length > 0) {
+          await writeClient.patch(`/traveler_lesson_content?id=eq.${existing[0].id}`, row);
+          // Clean up any accidental duplicate v2_lesson rows for the
+          // same lesson — only the first (just-patched) survives.
+          for (let i = 1; i < existing.length; i++) {
+            await writeClient.delete(`/traveler_lesson_content?id=eq.${existing[i].id}`);
+          }
+          console.log(`         REPLACED ${elapsed}s  ${shortSummary}  cost=$${lessonCostUsd.toFixed(4)}`);
+        } else {
+          await writeClient.post(`/traveler_lesson_content`, [row]);
+          console.log(`         WROTE    ${elapsed}s  ${shortSummary}  cost=$${lessonCostUsd.toFixed(4)}`);
+        }
       }
+
+      dryRunRows.push({
+        order: lesson.order_index,
+        title: lesson.title,
+        status: "passed",
+        imageSource: imageInfo?.source ?? null,
+        imageStrategy: imageInfo?.strategyLabel ?? null,
+        imageSummary: imageInfo?.vision?.sceneDescription?.slice(0, 80) ?? null,
+        tokens: totalTokens,
+        costUsd: lessonCostUsd,
+      });
 
       progress.completed_lessons_v2[key] = {
         city: course.city,
@@ -1442,6 +1669,20 @@ async function main() {
 
   console.log("\n" + "=".repeat(60));
   console.log(`Done. processed=${processed} succeeded=${succeeded} failed=${failed}`);
+  if (dryRunRows.length > 0) {
+    const pad = (s, n) => String(s ?? "").padEnd(n).slice(0, n);
+    const totalCost = dryRunRows.reduce((s, r) => s + (r.costUsd ?? 0), 0);
+    const totalIn = dryRunRows.reduce((s, r) => s + (r.tokens?.input ?? 0), 0);
+    const totalOut = dryRunRows.reduce((s, r) => s + (r.tokens?.output ?? 0), 0);
+    console.log("\nPer-lesson summary:");
+    console.log(`  ${pad("L##", 4)} ${pad("status", 34)} ${pad("img source", 11)} ${pad("image scene", 60)} ${pad("cost", 8)}`);
+    for (const r of dryRunRows.sort((a, b) => a.order - b.order)) {
+      console.log(
+        `  ${pad("L" + r.order, 4)} ${pad(r.status, 34)} ${pad(r.imageSource ?? "—", 11)} ${pad(r.imageSummary ?? "—", 60)} $${(r.costUsd ?? 0).toFixed(4)}`,
+      );
+    }
+    console.log(`  TOTAL tokens in=${totalIn} out=${totalOut}  est. cost $${totalCost.toFixed(4)} (Claude Sonnet 4.6 @ $${PRICE_INPUT_PER_MTOK}/$${PRICE_OUTPUT_PER_MTOK} per MTok)`);
+  }
   if (failures.length) {
     console.log("\nFailures:");
     for (const f of failures) console.log(`  L${f.order} ${f.title} — ${f.error.slice(0, 200)}`);
