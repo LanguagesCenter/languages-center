@@ -43,7 +43,10 @@
 //   --resume               skip lessons in progress log (default on)
 //   --no-resume            regenerate all
 //   --reset                wipe progress log
-//   --sleep-ms <N>         pause between lessons (default 400)
+//   --sleep-ms <N>         pause between lessons (default 1500)
+//   --preview-dir <path>   in dry-run, write each resolved image's bytes
+//                          to <path>/L<N>.<ext> so you can inspect the
+//                          rendered documents and Unsplash picks locally.
 //   --verbose              print emitted JSON in dry-run
 //
 // REQUIRED ENV
@@ -58,6 +61,10 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+// Lazy — Playwright is only required when at least one lesson in the
+// run uses `source: "render"` or a `renderFallback`. Importing it at
+// the top is fine; browser launch is deferred until first use.
+import { chromium } from "playwright";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, "..");
@@ -103,7 +110,7 @@ const STORAGE_BUCKET = "traveler-images";
 
 const MADRID_LESSON_PLAN = {
   1:  { type: "sign", image: { source: "unsplash", query: "airport arrivals hall sign terminal international spain", description: "The arrivals hall at Madrid-Barajas Airport Terminal 4, with overhead directional signs pointing travelers to passport control, baggage claim, and the exit.", visibleText: ["LLEGADAS", "LLEGADAS INTERNACIONALES", "CONTROL DE PASAPORTES", "RECOGIDA DE EQUIPAJES", "SALIDA"] } },
-  2:  { type: "document", image: { source: "unsplash", query: "boarding pass airport gate Spain", fallbackQueries: ["Barajas departures"], description: "A paper airline boarding pass with passenger name, flight number, origin/destination, boarding gate, seat assignment, and boarding time printed on it. Must be an actual boarding-pass document (close-up of printed ticket or paper pass), NOT a street scene or city landmark.", visibleText: ["EMBARQUE", "PUERTA", "ASIENTO", "NOMBRE", "DESTINO", "ORIGEN", "VUELO", "FECHA"] } },
+  2:  { type: "document", image: { source: "render", template: "boarding_pass", description: "A rendered paper airline boarding pass (Spanish-only) with passenger name, flight number, origin/destination, boarding gate, seat, and boarding time printed on it.", visibleText: ["EMBARQUE", "PUERTA", "ASIENTO", "NOMBRE", "DESTINO", "ORIGEN", "VUELO", "FECHA"] } },
   3:  { type: "overheard", image: { source: "unsplash", query: "madrid taxi stand airport white red cab Spain curb", description: "The curbside taxi rank outside Madrid-Barajas Airport Terminal 4, with the distinctive white-and-red Madrid taxis queueing by the curb and passengers heading to the vehicles with luggage.", visibleText: ["TAXI", "PARADA"] } },
   4:  { type: "document", image: { source: "unsplash", query: "hotel check in form registration paper reception", description: "A paper hotel registration card (ficha de policía) partially filled in with the guest's name, passport number, nationality, dates of stay, and signature line.", visibleText: ["NOMBRE", "APELLIDOS", "PASAPORTE", "NACIONALIDAD", "FECHA DE ENTRADA", "FECHA DE SALIDA", "FIRMA"] } },
   5:  { type: "advertisement", image: { source: "unsplash", query: "hotel brochure spa rooftop luxury room service card", description: "A tabletop in-room hotel brochure card advertising the rooftop spa and mini-bar, with prices in euros and opening hours.", visibleText: ["SPA", "TERRAZA", "MINIBAR", "HORARIO", "ABIERTO", "DESDE", "€", "RESERVAR"] } },
@@ -114,7 +121,7 @@ const MADRID_LESSON_PLAN = {
   10: { type: "audio_announcement", image: null },
   11: { type: "menu", image: { source: "unsplash", query: "spanish cafe breakfast chalkboard menu tostada coffee", description: "A chalkboard breakfast menu at a Madrid café listing tostadas, café con leche, zumo de naranja, and the daily desayuno combo with prices.", visibleText: ["DESAYUNO", "TOSTADA", "CAFÉ CON LECHE", "CAFÉ SOLO", "ZUMO", "NARANJA", "€"] } },
   12: { type: "overheard", image: { source: "unsplash", query: "spanish food market stall vendor", description: "A view inside Mercado de San Miguel in Madrid showing the fishmonger's stall with vendors calling out prices and fresh seafood on ice.", visibleText: ["MERCADO", "PESCADERÍA", "KILO", "FRESCO", "GAMBAS", "PULPO", "BOQUERONES"] } },
-  13: { type: "menu", image: { source: "unsplash", query: "spanish restaurant menu board", description: "A printed paper menú del día from a traditional Madrid restaurant listing primeros, segundos, postres, and 'pan y bebida incluidos' at a fixed price.", visibleText: ["MENÚ DEL DÍA", "ENTRANTES", "PRIMERO", "SEGUNDO", "POSTRE", "PAN Y BEBIDA", "IVA INCLUIDO", "€"] } },
+  13: { type: "menu", image: { source: "render", template: "menu_del_dia", description: "A rendered paper menú del día (Spanish-only) listing primeros, segundos, postres, and 'pan y bebida incluidos' at a fixed price.", visibleText: ["MENÚ DEL DÍA", "ENTRANTES", "PRIMERO", "SEGUNDO", "POSTRE", "PAN Y BEBIDA", "IVA INCLUIDO", "€"] } },
   14: { type: "overheard", image: { source: "unsplash", query: "madrid tapas bar interior counter beer caña spanish", description: "The crowded counter of a Malasaña tapas bar in Madrid — a bartender pouring a caña (small draft beer) and plates of tapas lined up on the bar.", visibleText: ["CAÑA", "TAPA", "RACIÓN", "LA CUENTA", "POR FAVOR", "GRACIAS"] } },
   15: { type: "menu", image: { source: "unsplash", query: "chocolate con churros menu spanish madrid cafe", description: "An interior tiled menu at Chocolatería San Ginés in Madrid listing chocolate con churros, porras, chocolate a la taza, and prices in euros.", visibleText: ["CHOCOLATE", "CHURROS", "PORRAS", "A LA TAZA", "DESDE", "RACIÓN", "€"] } },
   16: { type: "sign", image: { source: "streetview", lat: 40.4203, lng: -3.7050, heading: 220, pitch: 5, description: "A view of Gran Vía in Madrid with a Zara storefront visible, large REBAJAS (sale) signs with percentages in the window.", visibleText: ["REBAJAS", "DESCUENTO", "HASTA", "%", "LIQUIDACIÓN", "ÚLTIMAS UNIDADES"] } },
@@ -141,7 +148,7 @@ const MADRID_LESSON_PLAN = {
   37: { type: "advertisement", image: { source: "unsplash", query: "spanish nightclub flyer poster neon dj dance", description: "A Pachá Madrid nightclub flyer for the weekend's DJ line-up — neon type on a dark background with dates and door times.", visibleText: ["PACHÁ MADRID", "DJ", "VIERNES", "SÁBADO", "APERTURA", "ENTRADA", "LISTA"] } },
   38: { type: "sign", image: { source: "unsplash", query: "flamenco venue sign madrid exterior theatre spanish", description: "The exterior venue sign at Corral de la Morería, Madrid, advertising the evening flamenco cuadro — artists' names, show time, and ticket price.", visibleText: ["FLAMENCO", "CUADRO", "ARTISTAS", "FUNCIÓN", "RESERVA", "ENTRADA"] } },
   39: { type: "audio_announcement", image: null },
-  40: { type: "sign", image: { source: "unsplash", query: "cinema marquee movie theater sign night", description: "The illuminated Cines Callao marquee in Madrid showing three movie titles, screening times, and ticket prices in Spanish.", visibleText: ["CINE", "SESIÓN", "ENTRADA", "SALA", "TAQUILLA", "V.O.S.E.", "APTA PARA TODOS LOS PÚBLICOS"] } },
+  40: { type: "sign", image: { source: "streetview", lat: 40.4196, lng: -3.7064, heading: 0, pitch: 15, renderFallback: { template: "cinema_board" }, description: "The illuminated Cines Callao marquee at Plaza del Callao in Madrid showing movie titles, screening times, and ticket prices in Spanish. If Street View does not frame the marquee, fall back to a rendered showtimes board.", visibleText: ["CINE", "SESIÓN", "ENTRADA", "SALA", "TAQUILLA", "V.O.S.E.", "APTA PARA TODOS LOS PÚBLICOS"] } },
   41: { type: "document", image: { source: "unsplash", query: "handwritten form paperwork pen desk", description: "A Metro Madrid lost-and-found (objetos perdidos) claim form filled in with the description of a lost wallet, date, line and station.", visibleText: ["OBJETOS PERDIDOS", "DESCRIPCIÓN", "FECHA DE PÉRDIDA", "LÍNEA", "ESTACIÓN", "DATOS PERSONALES"] } },
   42: { type: "overheard", image: { source: "unsplash", query: "spanish doctor patient clinic consultation office", description: "A general-practice doctor at a Chueca Centro de Salud in Madrid speaking to a foreign patient across a desk.", visibleText: ["¿QUÉ LE OCURRE?", "ME DUELE", "DESDE CUÁNDO", "RECETA", "FIEBRE", "CABEZA", "GARGANTA"] } },
   43: { type: "document", image: { source: "unsplash", query: "spanish police report form denuncia theft paper", description: "A Policía Nacional denuncia form in Madrid, partially completed in Spanish, for a stolen wallet with description, time, and place of the incident.", visibleText: ["DENUNCIA", "ROBO", "HURTO", "LUGAR DE LOS HECHOS", "FECHA", "DESCRIPCIÓN DE LO SUSTRAÍDO", "DNI/PASAPORTE"] } },
@@ -282,7 +289,12 @@ function parseArgs(argv) {
     dryRun: true, live: false, withImages: true,
     resume: true, reset: false, verbose: false,
     city: "Madrid", lesson: null, lessons: null, limit: null,
-    sleepMs: 400,
+    // Sleep between lessons so we stay well under Unsplash's demo-tier
+    // rate limit (50 req/hour). Each image lesson can issue ~8-20
+    // Unsplash calls in the worst case, so pausing a second or two
+    // between lessons keeps us from brushing the ceiling during longer
+    // runs.
+    sleepMs: 1500,
   };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
@@ -299,6 +311,7 @@ function parseArgs(argv) {
     else if (a === "--lessons") { flags.lessons = argv[++i].split(",").map((n) => parseInt(n, 10)); }
     else if (a === "--limit") { flags.limit = parseInt(argv[++i], 10); }
     else if (a === "--sleep-ms") { flags.sleepMs = parseInt(argv[++i], 10); }
+    else if (a === "--preview-dir") { flags.previewDir = argv[++i]; }
     else { console.error(`unknown flag: ${a}`); process.exit(1); }
   }
   return flags;
@@ -316,20 +329,39 @@ function requireEnv(name) {
 
 function markRetryable(err) { err.retryable = true; return err; }
 
-async function withRetry(label, fn, { maxAttempts = 5, baseDelayMs = 800 } = {}) {
+// Transport/network errors that should be retried regardless of what
+// the caller said — DNS failures, connection resets, aborted sockets,
+// rate-limit buckets that don't surface as HTTP status codes.
+function looksLikeNetworkError(err) {
+  const code = err?.cause?.code ?? err?.code;
+  if (code && /^(ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|UND_ERR|EPIPE|EHOSTUNREACH)/.test(code)) return true;
+  const msg = String(err?.message ?? "").toLowerCase();
+  return /fetch failed|network|socket hang up|connection|timeout|aborted|dns/.test(msg);
+}
+
+async function withRetry(label, fn, { maxAttempts = 5, baseDelayMs = 800, backoffMs } = {}) {
   let lastErr;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try { return await fn(); }
     catch (err) {
       lastErr = err;
-      if (err?.retryable !== true || attempt === maxAttempts) throw err;
-      const delay = baseDelayMs * Math.pow(2, attempt - 1);
+      const isRetryable = err?.retryable === true || looksLikeNetworkError(err);
+      if (!isRetryable || attempt === maxAttempts) throw err;
+      const delay = Array.isArray(backoffMs)
+        ? (backoffMs[attempt - 1] ?? backoffMs[backoffMs.length - 1])
+        : baseDelayMs * Math.pow(2, attempt - 1);
       console.error(`[retry] ${label} attempt ${attempt} failed (${err.message.slice(0, 200)}); waiting ${delay}ms`);
       await new Promise((r) => setTimeout(r, delay));
     }
   }
   throw lastErr;
 }
+
+// Retry policy used for every external image-related call (Unsplash
+// search, image downloads). 3 tries, 2s → 5s → 10s backoff; network
+// errors are automatically retryable even when the caller didn't mark
+// them.
+const IMAGE_RETRY = { maxAttempts: 3, backoffMs: [2000, 5000, 10000] };
 
 // ============================================================
 // Supabase REST
@@ -434,7 +466,7 @@ async function fetchUnsplashCandidates({ query, accessKey, perPage = 8 }) {
     return results
       .map((r) => r.urls?.regular ?? r.urls?.full ?? r.urls?.small)
       .filter(Boolean);
-  });
+  }, IMAGE_RETRY);
 }
 
 // Build a Google Street View Static API URL. The URL itself IS the
@@ -454,7 +486,7 @@ function buildStreetViewUrl({ lat, lng, heading = 0, pitch = 0, apiKey }) {
 // Given a resolved external URL (Unsplash CDN or Street View endpoint),
 // download its bytes.
 async function fetchImageBytes(url) {
-  return withRetry("download-image", async () => {
+  return withRetry(`download-image ${url.slice(0, 60)}`, async () => {
     const res = await fetch(url);
     if (!res.ok) {
       const err = new Error(`download ${url.slice(0, 80)} ${res.status}`);
@@ -466,7 +498,230 @@ async function fetchImageBytes(url) {
       throw new Error(`download too small (${buf.byteLength}B) — likely error response`);
     }
     return buf;
-  });
+  }, IMAGE_RETRY);
+}
+
+// ============================================================
+// Document rendering — when Unsplash doesn't have the right photo
+// for a lesson scene (close-up of a boarding pass, Spanish menú del
+// día, Cines Callao showtimes), we render a Spanish-only mock
+// document with Playwright instead. Templates are keyed on
+// plan.image.template ("boarding_pass" | "menu_del_dia" |
+// "cinema_board"). Each template is a self-contained HTML page that
+// takes a `visibleText[]` list from the plan so that Claude's lesson
+// prompt (built from the vision pass) is still grounded in the same
+// vocabulary the lesson is meant to teach.
+//
+// Every rendered document carries a small "SAMPLE" mark in a corner
+// so it can't be mistaken for a real document.
+// ============================================================
+
+let _playwrightBrowser = null;
+async function getRenderBrowser() {
+  if (_playwrightBrowser) return _playwrightBrowser;
+  _playwrightBrowser = await chromium.launch({ headless: true });
+  return _playwrightBrowser;
+}
+async function closeRenderBrowser() {
+  if (_playwrightBrowser) {
+    try { await _playwrightBrowser.close(); } catch {}
+    _playwrightBrowser = null;
+  }
+}
+
+const SAMPLE_MARK_CSS = `
+.sample-mark {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  padding: 2px 8px;
+  background: rgba(0,0,0,0.06);
+  color: #666;
+  font: 11px/1 'SF Mono', Menlo, Consolas, monospace;
+  letter-spacing: 1.5px;
+  border: 1px solid rgba(0,0,0,0.12);
+  border-radius: 2px;
+  text-transform: uppercase;
+}
+`;
+
+const DOCUMENT_TEMPLATES = {
+  boarding_pass: () => `<!doctype html><html lang="es"><head><meta charset="utf-8"><style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f0ece4; font-family: 'Helvetica Neue', Arial, sans-serif; color: #111; }
+    .card { position: relative; width: 760px; margin: 40px auto; background: #fff; border: 1px solid #ccc; box-shadow: 0 4px 24px rgba(0,0,0,0.08); overflow: hidden; }
+    .bar { background: #c8102e; color: #fff; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+    .bar .brand { font-weight: 800; font-size: 22px; letter-spacing: 3px; }
+    .bar .class { font-size: 13px; letter-spacing: 1.5px; opacity: 0.9; }
+    .body { display: grid; grid-template-columns: 1.4fr 1fr; }
+    .stub { padding: 22px 24px; border-right: 1px dashed #ccc; }
+    .cut { padding: 22px 24px; }
+    .row { display: flex; gap: 22px; margin-bottom: 14px; }
+    .field { flex: 1; }
+    .lbl { font-size: 9.5px; letter-spacing: 2px; color: #888; text-transform: uppercase; margin-bottom: 4px; }
+    .val { font-size: 17px; font-weight: 700; }
+    .route { font-size: 36px; font-weight: 800; letter-spacing: 2px; margin: 6px 0 2px; }
+    .route small { font-size: 12px; font-weight: 500; color: #666; letter-spacing: 1px; }
+    .footer { background: #f6f3ec; border-top: 1px solid #e3ddce; padding: 10px 24px; font-size: 10px; letter-spacing: 1px; color: #666; text-transform: uppercase; display: flex; justify-content: space-between; }
+    .barcode { font-family: 'Libre Barcode 128', monospace; font-size: 46px; letter-spacing: 1px; line-height: 1; margin-top: 6px; color: #111; }
+    ${SAMPLE_MARK_CSS}
+  </style></head><body>
+    <div class="card">
+      <div class="sample-mark">Sample</div>
+      <div class="bar">
+        <div class="brand">IBERIA</div>
+        <div class="class">TARJETA DE EMBARQUE</div>
+      </div>
+      <div class="body">
+        <div class="stub">
+          <div class="row">
+            <div class="field"><div class="lbl">Nombre</div><div class="val">GARCÍA LÓPEZ / M</div></div>
+            <div class="field"><div class="lbl">Vuelo</div><div class="val">IB 3419</div></div>
+          </div>
+          <div class="row">
+            <div class="field"><div class="lbl">Origen</div><div class="route">MAD <small>Madrid</small></div></div>
+            <div class="field"><div class="lbl">Destino</div><div class="route">BCN <small>Barcelona</small></div></div>
+          </div>
+          <div class="row">
+            <div class="field"><div class="lbl">Fecha</div><div class="val">15 MAY</div></div>
+            <div class="field"><div class="lbl">Embarque</div><div class="val">08:40</div></div>
+            <div class="field"><div class="lbl">Salida</div><div class="val">09:10</div></div>
+          </div>
+          <div class="row">
+            <div class="field"><div class="lbl">Puerta</div><div class="val">B27</div></div>
+            <div class="field"><div class="lbl">Asiento</div><div class="val">14C</div></div>
+            <div class="field"><div class="lbl">Grupo</div><div class="val">3</div></div>
+          </div>
+        </div>
+        <div class="cut">
+          <div class="row"><div class="field"><div class="lbl">Pasajero</div><div class="val">GARCÍA / M</div></div></div>
+          <div class="row"><div class="field"><div class="lbl">Vuelo</div><div class="val">IB 3419</div></div></div>
+          <div class="row"><div class="field"><div class="lbl">Fecha</div><div class="val">15 MAY</div></div></div>
+          <div class="row"><div class="field"><div class="lbl">Puerta</div><div class="val">B27</div></div></div>
+          <div class="row"><div class="field"><div class="lbl">Asiento</div><div class="val">14C</div></div></div>
+          <div class="row"><div class="field"><div class="lbl">Embarque</div><div class="val">08:40</div></div></div>
+          <div class="barcode">||||  |||  | |||| ||  ||||| | ||</div>
+        </div>
+      </div>
+      <div class="footer"><span>MAD → BCN · IB 3419 · 15 MAY</span><span>Terminal T4 · Grupo 3</span></div>
+    </div>
+  </body></html>`,
+
+  menu_del_dia: () => `<!doctype html><html lang="es"><head><meta charset="utf-8"><style>
+    body { margin: 0; background: #f2ede0; font-family: 'Georgia', 'Palatino', serif; color: #2a1e12; }
+    .sheet { position: relative; width: 640px; margin: 40px auto; background: #fff8ea; padding: 44px 52px 38px; border: 1px solid #c9bfa2; box-shadow: 0 6px 24px rgba(0,0,0,0.08); }
+    .top { text-align: center; border-bottom: 2px solid #8b1a1a; padding-bottom: 14px; margin-bottom: 20px; }
+    .top .name { font-size: 20px; letter-spacing: 6px; color: #8b1a1a; }
+    .top h1 { margin: 10px 0 2px; font-size: 38px; letter-spacing: 1px; font-weight: 700; }
+    .top .sub { font-size: 12px; letter-spacing: 3px; color: #7a6a4a; text-transform: uppercase; margin-top: 4px; }
+    h2 { font-size: 15px; letter-spacing: 3px; color: #8b1a1a; text-transform: uppercase; margin: 22px 0 8px; border-bottom: 1px dotted #c9bfa2; padding-bottom: 4px; }
+    .dish { display: flex; justify-content: space-between; margin: 7px 0; font-size: 15px; }
+    .dish .name-col { }
+    .dish .dots { flex: 1; margin: 0 8px; border-bottom: 1px dotted #b8ac8a; align-self: flex-end; height: 10px; }
+    .price { color: #5a4420; font-weight: 700; }
+    .foot { margin-top: 28px; text-align: center; border-top: 2px solid #8b1a1a; padding-top: 14px; }
+    .foot .incl { font-size: 13px; letter-spacing: 2px; color: #7a6a4a; text-transform: uppercase; }
+    .foot .total { font-size: 32px; font-weight: 700; color: #8b1a1a; margin-top: 6px; }
+    .foot .iva { font-size: 10px; letter-spacing: 2px; color: #999; text-transform: uppercase; margin-top: 4px; }
+    ${SAMPLE_MARK_CSS}
+  </style></head><body>
+    <div class="sheet">
+      <div class="sample-mark">Sample</div>
+      <div class="top">
+        <div class="name">CASA CARMEN</div>
+        <h1>Menú del Día</h1>
+        <div class="sub">Lunes a Viernes · 13:00 – 16:00</div>
+      </div>
+      <h2>Entrantes · Primero</h2>
+      <div class="dish"><span class="name-col">Gazpacho andaluz</span><span class="dots"></span></div>
+      <div class="dish"><span class="name-col">Ensalada mixta de la casa</span><span class="dots"></span></div>
+      <div class="dish"><span class="name-col">Croquetas caseras de jamón</span><span class="dots"></span></div>
+      <div class="dish"><span class="name-col">Lentejas estofadas</span><span class="dots"></span></div>
+      <h2>Segundo</h2>
+      <div class="dish"><span class="name-col">Merluza a la plancha</span><span class="dots"></span></div>
+      <div class="dish"><span class="name-col">Pollo asado con patatas</span><span class="dots"></span></div>
+      <div class="dish"><span class="name-col">Solomillo de cerdo al Pedro Ximénez</span><span class="dots"></span></div>
+      <div class="dish"><span class="name-col">Albóndigas en salsa</span><span class="dots"></span></div>
+      <h2>Postre</h2>
+      <div class="dish"><span class="name-col">Flan casero</span><span class="dots"></span></div>
+      <div class="dish"><span class="name-col">Arroz con leche</span><span class="dots"></span></div>
+      <div class="dish"><span class="name-col">Fruta de temporada</span><span class="dots"></span></div>
+      <div class="foot">
+        <div class="incl">Pan y bebida incluidos</div>
+        <div class="total">14,50 €</div>
+        <div class="iva">IVA incluido</div>
+      </div>
+    </div>
+  </body></html>`,
+
+  cinema_board: () => `<!doctype html><html lang="es"><head><meta charset="utf-8"><style>
+    body { margin: 0; background: #0b0b14; font-family: 'Helvetica Neue', Arial, sans-serif; color: #f5f1dc; }
+    .board { position: relative; width: 760px; margin: 40px auto; background: linear-gradient(180deg,#141022 0%,#1b1530 100%); padding: 34px 40px 30px; border: 3px solid #f0c75e; box-shadow: 0 0 0 1px #000 inset, 0 10px 40px rgba(0,0,0,0.5); }
+    .brand { text-align: center; color: #f0c75e; font-size: 44px; letter-spacing: 10px; font-weight: 800; text-shadow: 0 0 12px rgba(240,199,94,0.5); }
+    .sub { text-align: center; color: #f5f1dc; letter-spacing: 6px; font-size: 13px; margin: 6px 0 24px; opacity: 0.85; }
+    .row { display: grid; grid-template-columns: 1.4fr 0.7fr 0.4fr; gap: 14px; align-items: baseline; padding: 14px 10px; border-bottom: 1px dotted rgba(240,199,94,0.35); }
+    .title { font-size: 22px; font-weight: 700; letter-spacing: 1px; }
+    .meta { font-size: 11px; letter-spacing: 3px; color: #f0c75e; opacity: 0.9; text-transform: uppercase; }
+    .times { font-size: 15px; letter-spacing: 2px; text-align: right; }
+    .sala { font-size: 11px; color: #d5cbaa; letter-spacing: 2px; text-align: right; }
+    .foot { margin-top: 26px; display: flex; justify-content: space-between; font-size: 12px; letter-spacing: 3px; color: #f0c75e; text-transform: uppercase; }
+    .foot .box { border: 1px solid rgba(240,199,94,0.5); padding: 6px 10px; }
+    ${SAMPLE_MARK_CSS}
+    .sample-mark { background: rgba(255,255,255,0.1); color: #f5f1dc; border-color: rgba(240,199,94,0.4); }
+  </style></head><body>
+    <div class="board">
+      <div class="sample-mark">Sample</div>
+      <div class="brand">CINES CALLAO</div>
+      <div class="sub">CARTELERA · PLAZA DEL CALLAO · MADRID</div>
+      <div class="row">
+        <div class="title">La Sombra del Viento<div class="meta">V.O.S.E. · APTA PARA TODOS LOS PÚBLICOS</div></div>
+        <div class="times">17:30 · 20:00 · 22:30</div>
+        <div class="sala">SALA 1</div>
+      </div>
+      <div class="row">
+        <div class="title">Noches de Madrid<div class="meta">NO RECOMENDADA MENORES 12</div></div>
+        <div class="times">18:15 · 21:00</div>
+        <div class="sala">SALA 2</div>
+      </div>
+      <div class="row">
+        <div class="title">El Último Verano<div class="meta">V.O.S.E. · ESTRENO</div></div>
+        <div class="times">16:45 · 19:30 · 22:15</div>
+        <div class="sala">SALA 3</div>
+      </div>
+      <div class="foot">
+        <div class="box">ENTRADA GENERAL · 9,50 €</div>
+        <div class="box">TAQUILLA · ABIERTA 16:00 – 23:30</div>
+      </div>
+    </div>
+  </body></html>`,
+};
+
+// Sniff image bytes to pick the right media type. PNG magic bytes
+// are 89 50 4E 47; JPEG starts with FF D8 FF. Fall back to JPEG for
+// unknown bytes (that's the historical default from Unsplash).
+function sniffImageMediaType(bytes) {
+  if (bytes?.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
+  if (bytes?.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes?.length >= 4 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) return "image/gif";
+  if (bytes?.length >= 4 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) return "image/webp";
+  return "image/jpeg";
+}
+
+async function renderDocumentToPng({ template }) {
+  const tmpl = DOCUMENT_TEMPLATES[template];
+  if (!tmpl) throw new Error(`unknown render template: ${template}`);
+  const html = tmpl();
+  const browser = await getRenderBrowser();
+  const ctx = await browser.newContext({ viewport: { width: 860, height: 1100 }, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  await page.setContent(html, { waitUntil: "load" });
+  // Screenshot only the rendered card — Playwright returns Buffer bytes.
+  const el = await page.$(".card, .sheet, .board");
+  const bytes = el
+    ? await el.screenshot({ type: "png" })
+    : await page.screenshot({ type: "png", fullPage: false });
+  await ctx.close();
+  return new Uint8Array(bytes);
 }
 
 // ============================================================
@@ -547,15 +802,16 @@ function citySlug(city) {
   return city.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
-function storagePathFor(city, orderIndex) {
-  return `${citySlug(city)}/L${orderIndex}.jpg`;
+function storagePathFor(city, orderIndex, mediaType = "image/jpeg") {
+  const ext = mediaType === "image/png" ? "png" : mediaType === "image/webp" ? "webp" : "jpg";
+  return `${citySlug(city)}/L${orderIndex}.${ext}`;
 }
 
 function publicStorageUrl(supabaseUrl, path) {
   return `${supabaseUrl.replace(/\/$/, "")}/storage/v1/object/public/${STORAGE_BUCKET}/${path}`;
 }
 
-async function uploadToStorage({ supabaseUrl, serviceKey, path, bytes }) {
+async function uploadToStorage({ supabaseUrl, serviceKey, path, bytes, contentType = "image/jpeg" }) {
   return withRetry(`upload ${path}`, async () => {
     const res = await fetch(
       `${supabaseUrl.replace(/\/$/, "")}/storage/v1/object/${STORAGE_BUCKET}/${path}`,
@@ -564,7 +820,7 @@ async function uploadToStorage({ supabaseUrl, serviceKey, path, bytes }) {
         headers: {
           Authorization: `Bearer ${serviceKey}`,
           apikey: serviceKey,
-          "Content-Type": "image/jpeg",
+          "Content-Type": contentType,
           "x-upsert": "true",
         },
         body: bytes,
@@ -623,6 +879,23 @@ function buildImageStrategies({ plan, override, city, country, unsplashKey, maps
         })],
       });
     }
+  }
+
+  // (a0) Primary render strategy — when the plan asks for a locally
+  // rendered Spanish document (boarding pass, menú del día, cinema
+  // board) we skip search entirely. Vision still runs to extract the
+  // visible text so the content prompt stays grounded in the image;
+  // it cannot reject (the document matches by construction).
+  if (img.source === "render" && img.template) {
+    strategies.push({
+      label: `render:${img.template}`,
+      source: "render",
+      trusted: true,
+      fetch: async () => {
+        const bytes = await renderDocumentToPng({ template: img.template });
+        return [{ url: `rendered:${img.template}`, bytes }];
+      },
+    });
   }
 
   // (a) The planned source.
@@ -708,6 +981,23 @@ function buildImageStrategies({ plan, override, city, country, unsplashKey, maps
     }
   }
 
+  // (d) Last-ditch render fallback. Lessons like L40 (Cines Callao)
+  // use Street View as primary but fall back to rendering a mock
+  // board if every search strategy fails. Trusted — vision runs for
+  // text extraction but cannot reject.
+  if (img.renderFallback && img.renderFallback.template) {
+    const tmpl = img.renderFallback.template;
+    strategies.push({
+      label: `render-fallback:${tmpl}`,
+      source: "render",
+      trusted: true,
+      fetch: async () => {
+        const bytes = await renderDocumentToPng({ template: tmpl });
+        return [{ url: `rendered:${tmpl}`, bytes }];
+      },
+    });
+  }
+
   return strategies;
 }
 
@@ -771,22 +1061,26 @@ async function resolveAndStashImage({
       continue;
     }
     for (let i = 0; i < Math.min(candidates.length, 8); i++) {
-      const url = candidates[i];
-      let bytes;
-      try {
-        bytes = await fetchImageBytes(url);
-      } catch (err) {
-        console.log(`         FETCH-FAIL ${strat.label} candidate ${i + 1}: ${err.message.slice(0, 80)}`);
-        continue;
+      const c = candidates[i];
+      const url = typeof c === "string" ? c : c.url;
+      let bytes = (typeof c === "object" && c.bytes) ? c.bytes : null;
+      if (!bytes) {
+        try {
+          bytes = await fetchImageBytes(url);
+        } catch (err) {
+          console.log(`         FETCH-FAIL ${strat.label} candidate ${i + 1}: ${err.message.slice(0, 80)}`);
+          continue;
+        }
       }
+      const mediaType = sniffImageMediaType(bytes);
       const vision = await describeImageWithClaude({
-        apiKey: anthropicKey, bytes, mediaType: "image/jpeg", planHint: plan.image, city,
+        apiKey: anthropicKey, bytes, mediaType, planHint: plan.image, city,
       });
       if (vision?._usage) {
         visionTokens.input += vision._usage.input_tokens ?? 0;
         visionTokens.output += vision._usage.output_tokens ?? 0;
       }
-      const attempt = { url, bytes, vision, source: strat.source, strategyLabel: strat.label };
+      const attempt = { url, bytes, vision, source: strat.source, strategyLabel: strat.label, mediaType };
 
       if (strat.trusted) {
         console.log(`         ACCEPT (override) ${strat.label}`);
@@ -802,7 +1096,7 @@ async function resolveAndStashImage({
       }
       const suitable = vision.suitable !== false && vision.suitableForMadridLesson !== false;
       if (suitable) {
-        chosen = attempt;
+        chosen = { ...attempt, mediaType };
         chosenSource = strat.source;
         break;
       }
@@ -824,23 +1118,28 @@ async function resolveAndStashImage({
   }
 
   const source = chosenSource ?? "unknown";
+  const mediaType = chosen.mediaType ?? "image/jpeg";
   if (skipUpload) {
     return {
       url: chosen.url,
       source,
       vision: chosen.vision,
       strategyLabel: chosen.strategyLabel,
+      bytes: chosen.bytes,
+      mediaType,
       visionTokens,
     };
   }
 
-  const path = storagePathFor(city, orderIndex);
-  await uploadToStorage({ supabaseUrl, serviceKey, path, bytes: chosen.bytes });
+  const path = storagePathFor(city, orderIndex, mediaType);
+  await uploadToStorage({ supabaseUrl, serviceKey, path, bytes: chosen.bytes, contentType: mediaType });
   return {
     url: publicStorageUrl(supabaseUrl, path),
     source,
     vision: chosen.vision,
     strategyLabel: chosen.strategyLabel,
+    bytes: chosen.bytes,
+    mediaType,
     visionTokens,
   };
 }
@@ -852,6 +1151,37 @@ async function resolveAndStashImage({
 const SYSTEM_PROMPT = `You are an expert Spanish-language lesson author for an immersive traveler's course app called Languages Center. You write authentic, culturally accurate lesson content set in Madrid, Spain. You are fluent in Madrileño Spanish (Castilian, ceceo, vosotros where natural).
 
 You always respond with a single JSON object matching the schema the user gives you. Use the EXACT field names given — do not rename them. Never wrap the response in markdown code fences. Never add prose before or after the JSON.`;
+
+// Explicit, example-driven rules for the `hints` arrays — the leak
+// validator rejects the whole lesson when a hint contains the English
+// translation of the target word (or a direct inflection of it), so
+// the prompt has to be unambiguous about what a hint may and may not
+// contain.
+const HINT_RULES = `HINT RULES — follow EXACTLY on every decodeStep:
+
+NEVER write, in a hint for a decodeStep whose english is <X>:
+  • the word <X>, in any form (plural, past tense, -ing, -er) — e.g. if english="Gate" don't write "gate", "gates", "gated", "gating";
+  • any content word that appears in <X> — e.g. if english="Boarding pass" don't write "boarding" or "pass";
+  • any content word that appears in the gatedExercise.correct answer for that same step;
+  • any content word that appears in the endQuiz entries about this same wordOrPhrase.
+Function words (the/a/of/to/in/you/have/is/are/at/with/for/from/when/where) and geographic adjectives (Iberian, Spanish, Catalan, Mediterranean) are fine — they're not teachable meanings.
+
+A hint may ONLY lean on these four sources of guidance:
+  1. The image itself ("the big word running across the top of the sign").
+  2. The sound / pronunciation ("sounds like the English word 'portal'").
+  3. The word's roots / cognate family ("shares its root with the Latin 'porta', surfacing in English words like 'portable' and 'portico'").
+  4. Situational / scene context ("the first thing you'd scan when the loudspeaker calls your flight group").
+
+BAD example 1 — target "Puerta", english "Gate":
+  ❌ "The gate at the airport where you board."     ← contains "gate" (the translation)
+BAD example 2 — target "Ración", english "Portion":
+  ❌ "A measured portion of tapas to share."         ← contains "portion" (the translation)
+GOOD example 1 — target "Puerta", english "Gate":
+  ✅ "Shares its root with the English word 'portal' — a threshold travelers step through."
+GOOD example 2 — target "Ración", english "Portion":
+  ✅ "Sound-cognate of English 'ration' — the measured serving a soldier gets in the field."
+
+Before you emit each hint, scan it: does it contain any word in the step's english field, or any content word in that step's gatedExercise/endQuiz answers? If yes, rewrite it using one of the four allowed sources above.`;
 
 const EXERCISE_SCHEMA = `Each gatedExercise MUST be one of these FOUR shapes, using the EXACT field names shown. EVERY shape MUST include an "explanation" string (1-2 sentences, revealed AFTER the learner answers — for correct answers reinforce the hints; for incorrect names the right answer and ties it back to the image/hints).
 
@@ -976,9 +1306,11 @@ ${EXERCISE_SCHEMA}
 QUIZ SCHEMA
 ${QUIZ_SCHEMA}
 
+${HINT_RULES}
+
 REQUIREMENTS:
 - decodeSteps: 5 to 7 items drawn from the IMAGE CONTEXT visible-text list. Vary gatedExercise.kind across steps. NEVER put the same kind twice in a row. Include at least one "speaking" step.
-- hints: array of 2-3 strings. CRITICAL: The hints must NEVER contain the English translation of this wordOrPhrase as a whole word — not even as part of a pun or compound. If the word means "fair", DON'T write "funfair" or "trade fair" (both contain "fair"). If it means "exit", DON'T write "exit sign" or "exit route". Instead, go sideways: an etymological link whose surface word is different (e.g. for "fair" → "the Latin ancestor 'feria' meant a holiday market"), a sound-alike that isn't the meaning (e.g. "sounds like the English word for a device that heats your home" when the answer is "fan"), or a situational clue ("this is the sign you follow when you're done shopping"). The learner must still be able to guess — the hints just can't type the answer out.
+- hints: array of 2-3 strings, each following HINT RULES below EXACTLY.
 - highlight: required on every decodeStep (use kind="caption" with fullText = the whole opening.fullSignText and highlightWord = the substring).
 - Every gatedExercise and every endQuiz question MUST carry an "explanation" field.
 - Early gatedExercise questions should frame themselves as GUESSES ('Based on where this sign sits, what do you think LLEGADAS means?') rather than 'What does X mean?'.
@@ -1039,11 +1371,13 @@ ${EXERCISE_SCHEMA}
 QUIZ SCHEMA
 ${QUIZ_SCHEMA}
 
+${HINT_RULES}
+
 REQUIREMENTS:
 - opening.script: 2 to 5 lines totalling 12-25 seconds of speech.
 - For overheard lessons where the location fits a recurring character, USE that character as a speaker and keep the voice consistent with the profile.
 - decodeSteps: 5 to 7 items, each with an audioSnippet drawn verbatim from opening.script[].text. Vary gatedExercise.kind; never same kind twice in a row; include at least one "speaking" step.
-- hints: 2-3 strings per step, MUST NEVER contain the English translation as a whole word — not even as part of a pun or compound. Same rule as the image prompt: go sideways (etymology, sound-alike that isn't the meaning, situational clue).
+- hints: 2-3 strings per step, each following HINT RULES below EXACTLY.
 - Every gatedExercise and every endQuiz question MUST carry an "explanation" field.
 - Early exercise questions should frame themselves as GUESSES.
 - endQuiz: exactly 5 items. Include at least one "listening" question and at least three different kinds overall.
@@ -1561,6 +1895,18 @@ async function main() {
         ? `text="${(v2.opening.fullSignText ?? "").slice(0, 60)}..."  ${v2.decodeSteps.length} steps${imageInfo ? `  img=${imageInfo.source}` : ""}`
         : `${v2.opening.script.length} lines  ${v2.decodeSteps.length} decode`;
 
+      // In dry-run with --preview-dir, write the resolved image bytes
+      // to disk so the user can inspect what the generator actually
+      // picked (useful for the rendered documents in particular).
+      let previewPath = null;
+      if (flags.dryRun && flags.previewDir && imageInfo?.bytes) {
+        await mkdir(flags.previewDir, { recursive: true });
+        const ext = imageInfo.mediaType === "image/png" ? "png"
+          : imageInfo.mediaType === "image/webp" ? "webp" : "jpg";
+        previewPath = resolve(flags.previewDir, `L${lesson.order_index}.${ext}`);
+        await writeFile(previewPath, imageInfo.bytes);
+      }
+
       const genTokens = { input: usage?.input_tokens ?? 0, output: usage?.output_tokens ?? 0 };
       const visionTokens = imageInfo?.visionTokens ?? { input: 0, output: 0 };
       const totalTokens = {
@@ -1576,6 +1922,7 @@ async function main() {
           `  vis_in=${visionTokens.input} vis_out=${visionTokens.output}` +
           `  cost=$${lessonCostUsd.toFixed(4)}`
         );
+        if (previewPath) console.log(`         PREVIEW  ${previewPath}`);
         if (imageInfo?.vision) {
           console.log(`         VISION   ${imageInfo.vision.sceneDescription}`);
           if (imageInfo.vision.visibleText?.length) {
@@ -1688,9 +2035,11 @@ async function main() {
     for (const f of failures) console.log(`  L${f.order} ${f.title} — ${f.error.slice(0, 200)}`);
   }
   console.log(`Progress log: ${PROGRESS_PATH}`);
+  await closeRenderBrowser();
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error("Fatal:", err);
+  await closeRenderBrowser();
   process.exit(1);
 });
